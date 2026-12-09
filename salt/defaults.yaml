@@ -11,6 +11,8 @@ salt:
   use_pip: false
   clean_config_d_dir: true
   restart_via_at: false
+  minion_restart_on_changes: true
+  minion_bin_dir: null
   parallel: true   # salt.git module argument
 
   config_path: /etc/salt

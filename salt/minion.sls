@@ -47,8 +47,10 @@ salt-minion-macos:
     - retry: {{ salt_settings.retry_options | json }}
     - require_in:
       - service: salt-minion
+    {% if salt_settings.minion_restart_on_changes %}
     - watch_in:
       - service: salt-minion
+    {% endif %}
         {%- endif %}
     {%- endif %}
 
@@ -103,10 +105,15 @@ salt-minion:
     {%- if grains.os_family in ['FreeBSD', 'Gentoo'] %}
     - retry: {{ salt_settings.retry_options | json }}
     {%- endif %}
+    {% if salt_settings.minion_restart_on_changes %}
     - watch:
+    {% else %}
+    - require:
+    {% endif %}
       - file: remove-old-minion-conf-file
     - order: last
     {% endif %}
+    {%- if salt_settings.minion_restart_on_changes %}
     {%- if not salt_settings.restart_via_at %}
   cmd.run:
         {%- if grains['saltversioninfo'] >= [ 2016, 3 ] %}
@@ -167,14 +174,18 @@ restart-salt-minion:
       - file: remove-old-minion-conf-file
     {%- endif %}
 
+    {%- endif %}
+
     {% if 'inotify' in  salt_settings.get('minion', {}).get('beacons', {}) and salt_settings.get('pyinotify', False) %}
 salt-minion-beacon-inotify:
   pkg.installed:
     - name: {{ salt_settings.pyinotify }}
     - require_in:
       - service: salt-minion
+    {% if salt_settings.minion_restart_on_changes %}
     - watch_in:
       - service: salt-minion
+    {% endif %}
     {% endif %}
 
     {% if salt_settings.minion_remove_config %}
@@ -272,3 +283,27 @@ permissions-minion.pub:
     - replace: False
     - require:
       - file: salt-minion-pki-dir
+
+
+{% if grains.get('kernel') == 'Linux' and salt_settings.minion_bin_dir %}
+{% for executable in ['salt-call', 'salt-minion'] %}
+salt-minion-executable-{{ executable }}:
+  file.exists:
+    - name: {{ (salt_settings.minion_bin_dir ~ '/' ~ executable) | json }}
+
+/usr/local/bin/{{ executable }}:
+  file.symlink:
+    - target: {{ (salt_settings.minion_bin_dir ~ '/' ~ executable) | json }}
+    - force: False
+    - require:
+      - file: salt-minion-executable-{{ executable }}
+    {% if salt_settings.minion_restart_on_changes %}
+    - require_in:
+      {% if salt_settings.restart_via_at %}
+      - cmd: restart-salt-minion
+      {% else %}
+      - cmd: salt-minion
+      {% endif %}
+    {% endif %}
+{% endfor %}
+{% endif %}
